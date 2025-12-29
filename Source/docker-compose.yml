@@ -1,0 +1,137 @@
+version: '3.8'
+
+services:
+  # --- DATABASES & INFRASTRUCTURE (Dựa trên ảnh bạn cung cấp) ---
+  mongodb:
+    image: bitnami/mongodb:7.0.11
+    container_name: mongodb-7.0.11
+    ports:
+      - "27017:27017"
+    environment:
+      - MONGODB_ROOT_USER=root
+      - MONGODB_ROOT_PASSWORD=root
+    networks:
+      - nexus-network
+
+  neo4j:
+    image: neo4j:latest
+    container_name: neo4j-nexus
+    ports:
+      - "7474:7474"
+      - "7687:7687"
+    environment:
+      - NEO4J_AUTH=neo4j/123456789
+    networks:
+      - nexus-network
+
+  mysql:
+    image: mysql:8.0.41-debian
+    container_name: mysql-8.0.41
+    ports:
+      - "3306:3306"
+    environment:
+      - MYSQL_ROOT_PASSWORD=root  # Đặt mật khẩu bạn muốn ở đây
+      - MYSQL_DATABASE=authentication_service   # Tạo sẵn một database tên nexus_db
+    networks:
+      - nexus-network
+
+  kafka:
+    image: bitnami/kafka:3.7.0
+    container_name: kafka
+    ports:
+      - "9094:9094"
+    environment:
+      # Cấu hình để chạy chế độ KRaft
+      - KAFKA_CFG_NODE_ID=1
+      - KAFKA_CFG_PROCESS_ROLES=controller,broker
+      - KAFKA_CFG_CONTROLLER_QUORUM_VOTERS=1@kafka:9093
+      - KAFKA_CFG_LISTENERS=PLAINTEXT://:9092,CONTROLLER://:9093,EXTERNAL://:9094
+      - KAFKA_CFG_ADVERTISED_LISTENERS=PLAINTEXT://kafka:9092,EXTERNAL://localhost:9094
+      - KAFKA_CFG_LISTENER_SECURITY_PROTOCOL_MAP=CONTROLLER:PLAINTEXT,EXTERNAL:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      - KAFKA_CFG_CONTROLLER_LISTENER_NAMES=CONTROLLER
+      - KAFKA_CFG_INTER_BROKER_LISTENER_NAME=PLAINTEXT
+    networks:
+      - nexus-network
+
+  # --- BACKEND SERVICES ---
+  api-gateway:
+    build: ./api-gateway
+    ports:
+      - "8888:8888"
+    depends_on:
+      - authentication-service
+    networks:
+      - nexus-network
+
+  authentication-service:
+    build: ./authentication-service
+    depends_on:
+      mysql:
+        condition: service_started
+    ports:
+      - "8080:8080"
+    networks:
+      - nexus-network
+
+  profile-service:
+    build: ./profile-service
+    depends_on:
+      neo4j:
+        condition: service_started
+    ports:
+      - "8081:8081"
+    networks:
+      - nexus-network
+
+  notification-service:
+    build: ./notification-service
+    depends_on:
+      kafka:
+        condition: service_started
+    ports:
+      - "8082:8082"
+    networks:
+      - nexus-network
+
+  post-service:
+    build: ./post-service
+    depends_on:
+      mongodb:
+        condition: service_started
+    ports:
+      - "8083:8083"
+    networks:
+      - nexus-network
+
+  cloudinary-upload:
+    build: ./cloudinary-upload
+    ports:
+      - "8084:8084"
+    networks:
+      - nexus-network
+
+  chat-service:
+    build: ./chat-service
+    depends_on:
+      mongodb:
+        condition: service_started
+    ports:
+      - "8085:8085"
+      - "8099:8099" # Cổng cho WebSocket
+    networks:
+      - nexus-network
+
+  # --- FRONTEND ---
+  frontend-nexus:
+    build: ./frontend-nexus
+    container_name: frontend-nexus
+    ports:
+      - "5173:80" 
+    networks:
+      - nexus-network
+    depends_on:
+      - api-gateway
+
+networks:
+  nexus-network:
+    driver: bridge
